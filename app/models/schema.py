@@ -1,0 +1,69 @@
+from pydantic import BaseModel,Field
+from typing import Optional, List
+from fastapi import Body
+
+
+class GenerateRequest(BaseModel):
+    model: str = Field(..., description="model name")
+    prompt: str = Field(..., description="prompt")
+    stream: bool = Field(False, description="stream response")
+    temperature: Optional[float] = Field(0.7, ge=0.0, le=2.0, description="temperature for generation")
+    max_tokens: Optional[int] = Field(default=128000, gt=0, description="max tokens for generation")
+    
+    
+class GenerateResponse(BaseModel):
+    model: str = Field(..., description="model name")
+    response: str = Field(..., description="response")
+    created_at: str = Field(..., description="created at")
+    done: bool = Field(..., description="done")
+    total_duration: int = Field(..., description="total duration")
+    load_duration: int = Field(..., description="load duration")
+    prompt_eval_count: int = Field(..., description="prompt eval count")
+    prompt_eval_duration: int = Field(..., description="prompt eval duration")
+    
+class UploadTextAndGenerateRequest(BaseModel):
+    content: str = Body(..., description="text content to upload",embed=True)
+    filetype: str = Body(..., description="file type", embed=True)
+    model: str = Body(..., description="model name", embed=True)
+    
+# EBL + AI Result Data Models
+    
+class PowerStatistic(BaseModel):
+    """功耗统计数据模型"""
+    bugReport_id: str
+    screen_on_time: str
+    screen_off_time: str
+    EBL: str
+    Son6_EBL: str
+    Son7_EBL: str
+    Son8_EBL: str
+    screen_on_current: str
+    screen_off_current: str
+
+class OriginResult(BaseModel):
+    """原始结果数据模型"""
+    power_statistics: List[PowerStatistic]
+
+class CriticalIssue(BaseModel):
+    """关键问题数据模型"""
+    package_name: str
+    description: str
+    characteristic_data: str
+    severity: str
+
+class AnalysisResultDetail(BaseModel):
+    """分析结果详情模型"""
+    critical_issues: List[CriticalIssue]
+    other_issues: List[str]
+
+class AIResult(BaseModel):
+    """AI分析结果数据模型"""
+    proc_result: AnalysisResultDetail
+    partial_result: AnalysisResultDetail
+    kernel_result: AnalysisResultDetail
+
+class EBLAIFullAnalysisData(BaseModel):
+    """完整的分析数据请求/响应体模型"""
+    context_marker: str
+    origin_result: OriginResult
+    AI_result: AIResult

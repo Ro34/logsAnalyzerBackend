@@ -1,0 +1,129 @@
+from app.models.schema import GenerateRequest, UploadTextAndGenerateRequest, EBLAIFullAnalysisData
+from datetime import datetime, timezone, timedelta
+import logging
+from typing import Dict, Optional, Any
+from fastapi import HTTPException, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import OLLAMA_BASE_URL
+from app.models.schema import GenerateResponse
+import requests
+import json
+
+from app.services import db_service
+
+
+logger = logging.getLogger(__name__)
+tz_utc_8 = timezone(timedelta(hours=8))
+
+def make_ollama_request(endpoint: str, payload: Dict[str, Any],base_url: str = OLLAMA_BASE_URL) -> Dict[str, Any]:
+    url = f"{base_url}/api/{endpoint}"
+    try:
+        response = requests.post(url, json=payload,timeout=600)
+        response.raise_for_status()
+        return response.json()
+    except requests.exceptions.ConnectionError:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="无法连接到Ollama服务，请确保Ollama正在运行"
+        )
+    except requests.exceptions.Timeout:
+        raise HTTPException(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            detail="请求超时，模型推理时间过长"
+        )
+    except requests.exceptions.HTTPError as e:
+        if e.response.status_code == 404:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="指定的模型未找到，请检查模型名称"
+            )
+        else:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=f"Ollama服务错误: {e.response.text}"
+            )
+
+def build_ollama_payload(request: GenerateRequest) -> Dict[str, Any]:
+    return {
+        "model": request.model,
+        "prompt": request.prompt,
+        "stream": request.stream,
+        "options": {}
+    }
+
+def generate_analysis(request: GenerateRequest) -> GenerateResponse:
+    beijing_time = datetime.now(tz_utc_8).strftime('%Y-%m-%d %H:%M:%S')
+    logger.info(f"{beijing_time} - Generate analysis for {request.model}")
+    logger.info(f"Request details: {request}")
+    
+    payload = build_ollama_payload(request)
+    
+    if request.temperature is not None:
+        payload["options"]["temperature"] = request.temperature
+    if request.max_tokens is not None:
+        payload["options"]["num_predict"] = request.max_tokens
+        
+    response = make_ollama_request("generate", payload)
+    
+    return GenerateResponse(
+        model=response.get("model", request.model),
+        response=response.get("response", ""),
+        created_at=response.get("created_at", datetime.now(tz_utc_8).isoformat()),
+        done=response.get("done", True),
+        total_duration=response.get("total_duration"),
+        load_duration=response.get("load_duration"),
+        prompt_eval_count=response.get("prompt_eval_count"),
+        prompt_eval_duration=response.get("prompt_eval_duration"),
+        eval_count=response.get("eval_count"),
+        eval_duration=response.get("eval_duration")
+    )
+    
+async def upload_text_and_generate_handler(request: UploadTextAndGenerateRequest) -> Dict[str, Any]:
+    detected_filetype = request.filetype.lower()
+    if detected_filetype not in {"txt", "log", "json"}:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="不支持的文件类型，仅支持 txt, log, json"
+        )
+    preview = request.content[:100]  # 截取前100个字符作为预览
+    generate_request = GenerateRequest(
+        model=request.model,
+        prompt=request.content,
+    )
+    result = generate_analysis(generate_request)
+
+
+    return {
+        "filetype": detected_filetype,
+        "preview": preview,
+        "result": result
+    }
+    
+async def ebl_and_ai_analysis_handler(db: AsyncSession,request: EBLAIFullAnalysisData) -> Dict[str, Any]:
+    """
+    处理EBL和AI分析请求
+    """
+    beijing_time = datetime.now(tz_utc_8)
+    logger.info(f"{beijing_time} - EBL and AI analysis for {request.context_marker}")
+    
+    try:
+        # 将分析数据存储到数据库
+
+        db_record = await db_service.create_ebl_ai_analysis_record(db, request)
+        
+        logger.info(f"EBL and AI analysis record created with ID: {db_record.id}")
+        
+        return {
+            "id": db_record.id,
+            "context_marker": db_record.context_marker,
+            "created_at": db_record.created_at.isoformat(),
+            "status": "success"
+        }
+    except Exception as e:
+        logger.error(f"Error processing EBL and AI analysis: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="处理EBL和AI分析时发生错误"
+        )
+    
