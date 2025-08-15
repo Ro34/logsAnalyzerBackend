@@ -1,4 +1,4 @@
-from pydantic import BaseModel,Field
+from pydantic import BaseModel, Field
 from typing import Optional, List
 from fastapi import Body
 
@@ -16,10 +16,10 @@ class GenerateResponse(BaseModel):
     response: str = Field(..., description="response")
     created_at: str = Field(..., description="created at")
     done: bool = Field(..., description="done")
-    total_duration: int = Field(..., description="total duration")
-    load_duration: int = Field(..., description="load duration")
-    prompt_eval_count: int = Field(..., description="prompt eval count")
-    prompt_eval_duration: int = Field(..., description="prompt eval duration")
+    total_duration: Optional[int] = Field(None, description="total duration")
+    load_duration: Optional[int] = Field(None, description="load duration")
+    prompt_eval_count: Optional[int] = Field(None, description="prompt eval count")
+    prompt_eval_duration: Optional[int] = Field(None, description="prompt eval duration")
     
 class UploadTextAndGenerateRequest(BaseModel):
     content: str = Body(..., description="text content to upload",embed=True)
@@ -67,3 +67,9 @@ class EBLAIFullAnalysisData(BaseModel):
     context_marker: str
     origin_result: OriginResult
     AI_result: AIResult
+
+class EBLAIFeedBackRequest(BaseModel):
+    """EBL AI反馈模型"""
+    context_marker: str
+    feedback_score: int
+    feedback_comment: str

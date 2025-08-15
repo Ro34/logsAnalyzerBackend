@@ -5,6 +5,9 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.core.database import async_engine
 from app.models.db_models import Base
+from app.services.rag_service import qdrant_client
+from app.core.config import QDRANT_COLLECTION_NAME
+from qdrant_client import models
 import uvicorn
 
 logging.basicConfig(level=logging.INFO)
@@ -20,13 +23,30 @@ async def create_tables():
         # 然后在数据库中创建对应的表（如果表不存在的话）
         await conn.run_sync(Base.metadata.create_all)
 
+async def setup_qdrant():
+    try:
+        collections = qdrant_client.get_collections()
+        collection_names = [c.name for c in collections.collections]
+        if QDRANT_COLLECTION_NAME not in collection_names:
+            logger.info(f"Qdrant集合 '{QDRANT_COLLECTION_NAME}' 不存在，正在创建...")
+            qdrant_client.create_collection(
+                collection_name=QDRANT_COLLECTION_NAME,
+                vectors_config=models.VectorParams(size=384, distance=models.Distance.COSINE) # size要和你的模型输出维度一致
+            )
+            logger.info("Qdrant集合创建成功。")
+    except Exception as e:
+        logger.error(f"初始化Qdrant时出错: {e}")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logger.info("##  Application startup")
     await create_tables()  # 在启动时调用创建表的函数
+    await setup_qdrant()
     yield
     logger.info("##  Application shutdown")
     await async_engine.dispose()  # 关闭数据库连接池
+
     
 
 # 创建 FastAPI 应用实例
