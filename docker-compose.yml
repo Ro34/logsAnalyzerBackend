@@ -1,0 +1,19 @@
+version: "3.8"
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: logsanalyzer_backend:dev
+    working_dir: /app
+    # 主目录挂载到容器，保证代码修改可热加载
+    volumes:
+      - ./:/app
+    ports:
+      - "11034:11034"
+    # environment:
+    #   # 在此放置你项目使用的环境变量（例如数据库连接、Qdrant 地址等）
+    #   - DATABASE_URL=${DATABASE_URL}
+    #   - QDRANT_URL=${QDRANT_URL}
+    command: ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "11034", "--reload", "--reload-dir", "/app"]

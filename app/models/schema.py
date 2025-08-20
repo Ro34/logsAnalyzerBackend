@@ -1,6 +1,7 @@
 from pydantic import BaseModel, Field
-from typing import Optional, List
+from typing import Optional, List,Dict, Any
 from fastapi import Body
+from datetime import datetime
 
 
 class GenerateRequest(BaseModel):
@@ -73,3 +74,29 @@ class EBLAIFeedBackRequest(BaseModel):
     context_marker: str
     feedback_score: int
     feedback_comment: str
+    
+class FeedbackScore(BaseModel):
+    feedback_score: int = Field(..., ge=1, le=5, description="用户评分，范围从1到5")
+
+
+# CR
+class CRCollectionResponse(BaseModel):
+    id: int
+    context_marker: str
+    rag_status: str
+    ai_result: dict
+
+class CRItemCreate(BaseModel):
+    issue_key: str = Field(..., alias="ISSUE_KEY")
+    summary: Optional[str] = None
+    comments: Optional[List[str]] = None
+
+    class Config:
+        populate_by_name = True
+
+
+class BulkCreateResponse(BaseModel):
+    inserted_count: int
+    skipped_count: int
+    inserted_ids: List[int]
+    skipped_keys: List[str]

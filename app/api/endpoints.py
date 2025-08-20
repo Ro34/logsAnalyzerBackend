@@ -1,12 +1,16 @@
+from typing import List
 from fastapi import APIRouter, Depends, HTTPException, status, BackgroundTasks
 from app.models.schema import (
+    BulkCreateResponse,
+    CRItemCreate,
     GenerateRequest,
     UploadTextAndGenerateRequest,
     EBLAIFullAnalysisData,
-    EBLAIFeedBackRequest
+    EBLAIFeedBackRequest,
+    FeedbackScore,
 )
 from app.services import rag_service,db_service
-from app.services.llm_service import ebl_and_ai_analysis_handler,generate_analysis, upload_text_and_generate_handler
+from app.services.llm_service import ebl_and_ai_analysis_handler,generate_analysis, upload_text_and_generate_handler,generate_response_with_rag
 from app.core.database import get_db
 from fastapi import Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -28,10 +32,10 @@ async def root():
 async def health():
     return {"status": "ok"}
 
-@router.post("/generate")
-async def generate(request: GenerateRequest):
+@router.post("/generate_rag")
+async def generate(request: GenerateRequest, knowledge_sources: list[str]):
     try:
-        response = generate_analysis(request)
+        response = generate_response_with_rag(request=request, knowledge_sources=knowledge_sources)
         return response
     except Exception as e:
         return {"error": str(e)}
@@ -81,3 +85,52 @@ async def submit_feedback(
         background_tasks.add_task(rag_service.add_record_to_knowledge_base, record_id)
         
     return {"status": "success", "message": "反馈已成功接收"}
+
+@router.post("/ebl_ai_results/feedback/{context_marker}", summary="提交反馈评分")
+async def submit_feedback_score(
+    context_marker: str,
+    feedback: FeedbackScore,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    接收用户对某条分析结果的评分。
+    如果评分达标，则在后台触发RAG入库任务。
+    """
+    # 1. 更新数据库中的反馈信息
+    updated_record = await db_service.update_feedback_score(db, context_marker, feedback)
+    if not updated_record:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="未找到指定的记录")
+
+    # 2. 检查分数，如果达标则添加后台任务
+    if feedback.feedback_score >= 4:
+        logger.info(f"记录 {context_marker} 评分达标({feedback.feedback_score})，准备加入RAG知识库。")
+        background_tasks.add_task(rag_service.add_record_to_knowledge_base, context_marker)
+
+    return {"status": "success", "message": "反馈已成功接收"}
+
+
+@router.post(
+    "/cr/save_to_sql_and_rag",
+    response_model=BulkCreateResponse,
+    summary="批量接收CR数据并存入数据库",
+    description="接收一个CR数据列表，将其存入数据库。如果ISSUE_KEY已存在，则跳过该条记录。",
+)
+async def save_cr_data_to_sql_and_rag(
+    items: List[CRItemCreate],
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db)
+):
+    inserted_ids, skipped_keys = await db_service.bulk_create_cr_items(db, items)
+
+    # 为新插入的记录触发RAG入库后台任务
+    for record_id in inserted_ids:
+        background_tasks.add_task(rag_service.add_cr_to_knowledge_base, record_id)
+
+
+    return {
+        "inserted_count": len(inserted_ids),
+        "skipped_count": len(skipped_keys),
+        "inserted_ids": inserted_ids,
+        "skipped_keys": skipped_keys,
+    }

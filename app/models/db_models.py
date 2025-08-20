@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, DateTime, func, Text
+from sqlalchemy import Column, Integer, String, DateTime, func, Text ,Float
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import declarative_base
 import datetime
@@ -22,3 +22,18 @@ class EBLAIAnalysis(Base):
     
     def __repr__(self):
         return f"<EBLAIAnalysis(id={self.id}, context_marker='{self.context_marker}')>"
+
+class CRCollection(Base):
+    __tablename__ = "cr_collection"
+
+    id = Column(Integer, primary_key=True, index=True)
+    issue_key = Column(String(128), nullable=False, index=True)
+    summary = Column(Text, nullable=True)
+    comments = Column(JSONB, nullable=False, default=list)
+    score = Column(Float, nullable=True)  # 可后续评分
+    rag_status = Column(String(32), nullable=False, default="pending", index=True)  # pending/completed/failed
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    def __repr__(self):
+        return f"<CRCollection(id={self.id}, context_marker='{self.context_marker}')>"

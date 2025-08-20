@@ -74,7 +74,7 @@ if __name__ == "__main__":
     uvicorn.run(
         "main:app",
         host="0.0.0.0",
-        port=11034,
+        port=34210,
         reload=True,
         log_level="debug",
         reload_dirs=["app"],

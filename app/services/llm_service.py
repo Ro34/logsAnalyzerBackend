@@ -1,3 +1,4 @@
+from app.services import rag_service
 from app.models.schema import GenerateRequest, UploadTextAndGenerateRequest, EBLAIFullAnalysisData
 from datetime import datetime, timezone, timedelta
 import logging
@@ -21,7 +22,18 @@ def make_ollama_request(endpoint: str, payload: Dict[str, Any],base_url: str = O
     try:
         response = requests.post(url, json=payload,timeout=600)
         response.raise_for_status()
-        return response.json()
+        return {
+            "model": response.json().get("model", ""),
+            "response": response.json().get("response", ""),
+            "created_at": response.json().get("created_at", ""),
+            "done": response.json().get("done", ""),
+            "total_duration": response.json().get("total_duration", ""),
+            "load_duration": response.json().get("load_duration", ""),
+            "prompt_eval_count": response.json().get("prompt_eval_count", ""),
+            "prompt_eval_duration": response.json().get("prompt_eval_duration", ""),
+            "eval_count": response.json().get("eval_count", ""),
+            "eval_duration": response.json().get("eval_duration", "")
+        }
     except requests.exceptions.ConnectionError:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -34,6 +46,7 @@ def make_ollama_request(endpoint: str, payload: Dict[str, Any],base_url: str = O
         )
     except requests.exceptions.HTTPError as e:
         if e.response.status_code == 404:
+            print(response.text)
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="指定的模型未找到，请检查模型名称"
@@ -51,6 +64,24 @@ def build_ollama_payload(request: GenerateRequest) -> Dict[str, Any]:
         "stream": request.stream,
         "options": {}
     }
+
+def generate_response_with_rag(request: GenerateRequest, knowledge_sources: list[str]) -> GenerateResponse:
+    context = rag_service.search_knowledge_base(
+        query=request.prompt,
+        top_k=5,
+        sources=knowledge_sources,
+        min_score=0.0
+    )
+    rag_prompt = rag_service.build_rag_prompt(request.prompt, context)
+    payload = build_ollama_payload(GenerateRequest(
+        model=request.model,
+        prompt=rag_prompt,
+        stream=request.stream,
+        temperature=request.temperature,
+        max_tokens=request.max_tokens
+    ))
+    response = make_ollama_request("generate", payload)
+    return response
 
 def generate_analysis(request: GenerateRequest) -> GenerateResponse:
     beijing_time = datetime.now(tz_utc_8).strftime('%Y-%m-%d %H:%M:%S')

@@ -1,0 +1,9 @@
+# 忽略不需要传入 build context 的文件
+.git
+.env
+.venv
+__pycache__
+*.pyc
+node_modules
+.vscode
+Dockerfile.dev
