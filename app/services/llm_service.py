@@ -83,6 +83,17 @@ def generate_response_with_rag(request: GenerateRequest, knowledge_sources: list
     response = make_ollama_request("generate", payload)
     return response
 
+def _ns_to_ms_int(value):
+    """
+    将纳秒(ns)转换为毫秒(ms)的整数。无法转换时返回 None。
+    """
+    try:
+        if value in (None, ""):
+            return None
+        return int(value) // 1_000_000
+    except Exception:
+        return None
+
 def generate_analysis(request: GenerateRequest) -> GenerateResponse:
     beijing_time = datetime.now(tz_utc_8).strftime('%Y-%m-%d %H:%M:%S')
     logger.info(f"{beijing_time} - Generate analysis for {request.model}")
@@ -96,21 +107,27 @@ def generate_analysis(request: GenerateRequest) -> GenerateResponse:
         payload["options"]["num_predict"] = request.max_tokens
         
     response = make_ollama_request("generate", payload)
+    # 将 ns -> ms（整数）
+    total_duration_ms = _ns_to_ms_int(response.get("total_duration"))
+    load_duration_ms = _ns_to_ms_int(response.get("load_duration"))
+    prompt_eval_duration_ms = _ns_to_ms_int(response.get("prompt_eval_duration"))
+    eval_duration_ms = _ns_to_ms_int(response.get("eval_duration"))
     
     return GenerateResponse(
         model=response.get("model", request.model),
         response=response.get("response", ""),
         created_at=response.get("created_at", datetime.now(tz_utc_8).isoformat()),
         done=response.get("done", True),
-        total_duration=response.get("total_duration"),
-        load_duration=response.get("load_duration"),
+        total_duration=total_duration_ms,
+        load_duration=load_duration_ms,
         prompt_eval_count=response.get("prompt_eval_count"),
-        prompt_eval_duration=response.get("prompt_eval_duration"),
+        prompt_eval_duration=prompt_eval_duration_ms,
         eval_count=response.get("eval_count"),
-        eval_duration=response.get("eval_duration")
+        eval_duration=eval_duration_ms
     )
     
-async def upload_text_and_generate_handler(request: UploadTextAndGenerateRequest) -> Dict[str, Any]:
+
+async def upload_text_and_generate_handler(request: UploadTextAndGenerateRequest,db: AsyncSession) -> Dict[str, Any]:
     detected_filetype = request.filetype.lower()
     if detected_filetype not in {"txt", "log", "json"}:
         raise HTTPException(
@@ -123,6 +140,18 @@ async def upload_text_and_generate_handler(request: UploadTextAndGenerateRequest
         prompt=request.content,
     )
     result = generate_analysis(generate_request)
+    
+        # 将本次对话写入数据库
+    try:
+        saved = await db_service.create_generate_log(
+            db=db,
+            request_model=request.model,
+            prompt=request.content,
+            result=result,
+        )
+        logger.info(f"保存对话日志成功，ID: {saved.id}")
+    except Exception as e:
+        logger.exception(f"保存对话日志失败: {e}")
 
 
     return {

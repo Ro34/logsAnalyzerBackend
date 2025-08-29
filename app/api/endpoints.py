@@ -1,5 +1,5 @@
 from typing import List
-from fastapi import APIRouter, Depends, HTTPException, status, BackgroundTasks
+from fastapi import APIRouter, Depends, HTTPException, status, BackgroundTasks ,Query ,Path
 from app.models.schema import (
     BulkCreateResponse,
     CRItemCreate,
@@ -41,9 +41,10 @@ async def generate(request: GenerateRequest, knowledge_sources: list[str]):
         return {"error": str(e)}
 
 @router.post("/upload_text_and_generate")
-async def upload_text_and_generate(request: UploadTextAndGenerateRequest):
+async def upload_text_and_generate(request: UploadTextAndGenerateRequest,db:AsyncSession = Depends(get_db)):
     try:
-        response = await upload_text_and_generate_handler(request)
+        response = await upload_text_and_generate_handler(request,db)
+        print(response)
         return response
     except Exception as e:
         return {"error": str(e)}
@@ -134,3 +135,41 @@ async def save_cr_data_to_sql_and_rag(
         "inserted_ids": inserted_ids,
         "skipped_keys": skipped_keys,
     }
+    
+@router.get("/get_issue_report", summary="根据 context_marker 查询报告")
+async def get_issue_report(
+    context_marker: str = Query(..., description="上下文标识"),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        data = await db_service.get_issue_report_by_context_marker(db, context_marker)
+        if not data:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="未找到对应的数据")
+        return data
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.exception("查询 issue_reports 失败")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+
+@router.post("/issue_report/feedback/{context_marker}", summary="根据 context_marker 更新评分")
+async def update_issue_report_feedback(
+    context_marker: str = Path(..., description="上下文标识"),
+    feedback: FeedbackScore = ...,
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    请求体示例: { "feedback_score": 4 }
+    """
+    try:
+        updated = await db_service.update_issue_report_feedback_score(
+            db, context_marker, feedback.feedback_score
+        )
+        if not updated:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="未找到指定的记录")
+        return {"status": "success", "data": updated}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.exception("更新反馈失败")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))

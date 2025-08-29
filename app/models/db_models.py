@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, DateTime, func, Text ,Float
+from sqlalchemy import Column, Integer, String, DateTime, func, Text ,Float ,JSON ,Boolean ,BigInteger
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import declarative_base
 import datetime
@@ -24,16 +24,46 @@ class EBLAIAnalysis(Base):
         return f"<EBLAIAnalysis(id={self.id}, context_marker='{self.context_marker}')>"
 
 class CRCollection(Base):
-    __tablename__ = "cr_collection"
+    __tablename__ = "cr_log_collection"
 
     id = Column(Integer, primary_key=True, index=True)
     issue_key = Column(String(128), nullable=False, index=True)
     summary = Column(Text, nullable=True)
     comments = Column(JSONB, nullable=False, default=list)
+    log_extract = Column(JSONB, nullable=True)  # 新增字段，存储 LogExtract 数据
     score = Column(Float, nullable=True)  # 可后续评分
     rag_status = Column(String(32), nullable=False, default="pending", index=True)  # pending/completed/failed
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
     def __repr__(self):
-        return f"<CRCollection(id={self.id}, context_marker='{self.context_marker}')>"
+        return f"<CRCollection(id={self.id}, issue_key={self.issue_key}, rag_status={self.rag_status})>"
+
+    
+class IssueReport(Base):
+    __tablename__ = "issue_reports"
+
+    id = Column(Integer, primary_key=True, index=True)
+    context_marker = Column(Text, index=True, nullable=False)
+    critical_issues = Column(JSONB, nullable=False)
+    other_issues = Column(JSONB, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    feedback_score = Column(Integer, default=0, nullable=True)  # 反馈分数
+    def __repr__(self):
+        return f"<IssueReport(id={self.id}, context_marker='{self.context_marker}')>"
+
+class GenerateLogs(Base):
+    __tablename__ = "generation_logs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    request_model = Column(String(255), nullable=False, index=True)
+    prompt = Column(Text, nullable=False)
+    response = Column(Text)
+    response_created_at = Column(DateTime(timezone=True))
+    done = Column(Boolean)
+    total_duration = Column(BigInteger)
+    load_duration = Column(BigInteger)
+    prompt_eval_count = Column(Integer)
+    prompt_eval_duration = Column(BigInteger)
+    

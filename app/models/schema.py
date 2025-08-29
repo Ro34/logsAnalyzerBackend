@@ -85,14 +85,31 @@ class CRCollectionResponse(BaseModel):
     context_marker: str
     rag_status: str
     ai_result: dict
+    
+
+class LogExtract(BaseModel):
+    power_statistics: Optional[List[str]] = Field(None, alias="power statistics")
+    kernel_wakelock: Optional[List[str]] = Field(None, alias="kernel wakelock")
+    partial_wakelock: Optional[List[str]] = Field(None, alias="partial wakelock")
+    cpu_proc: Optional[List[str]] = Field(None, alias="cpu proc")
+    gps: Optional[List[str]] = Field(None, alias="gps")
+    wifi: Optional[List[str]] = Field(None, alias="wifi")
+    estimated_power_use: Optional[List[str]] = Field(None, alias="estimated power use")
+
+    class Config:
+        validate_by_name = True
+        validate_by_alias = True
+
 
 class CRItemCreate(BaseModel):
     issue_key: str = Field(..., alias="ISSUE_KEY")
     summary: Optional[str] = None
     comments: Optional[List[str]] = None
+    log_extract: Optional[LogExtract] = None
 
     class Config:
-        populate_by_name = True
+        validate_by_name = True
+        validate_by_alias = True
 
 
 class BulkCreateResponse(BaseModel):
