@@ -18,10 +18,22 @@ from app.core.database import AsyncSessionLocal
 from sqlalchemy import select ,update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from langchain_community.vectorstores import Qdrant
+
+
+
 logger = logging.getLogger(__name__)
 # 初始化 Qdrant 客户端和嵌入模型 (全局单例)
 qdrant_client = QdrantClient(url=QDRANT_URL)
 embedding_model = SentenceTransformer(EMBEDDING_MODEL_NAME)
+embedding_model_lc = SentenceTransformer(EMBEDDING_MODEL_NAME)
+# 将 Qdrant 客户端封装成 LangChain VectorStore 接口
+qdrant_lc = Qdrant(
+    client=qdrant_client,
+    collection_name=CR_QDRANT_COLLECTION_NAME,
+    embeddings=embedding_model_lc,
+)
+
 
 def search_knowledge_base(
     query: str,
@@ -88,6 +100,7 @@ def build_rag_prompt(user_prompt: str, contexts: list[dict]) -> str:
         "你将看到若干参考上下文片段，请优先基于这些内容作答；若参考中无答案，请明确说明。\n"
         f"参考资料：\n{ctx}\n\n"
         f"问题：\n{user_prompt}"
+        f"使用中文回答！"
     )
 
 

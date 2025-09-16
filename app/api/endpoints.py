@@ -1,5 +1,5 @@
 from typing import List
-from fastapi import APIRouter, Depends, HTTPException, status, BackgroundTasks ,Query ,Path
+from fastapi import APIRouter, Body, Depends, HTTPException, status, BackgroundTasks ,Query ,Path
 from app.models.schema import (
     BulkCreateResponse,
     CRItemCreate,
@@ -15,6 +15,8 @@ from app.core.database import get_db
 from fastapi import Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 import logging
+
+from app.services.rag_service_lc import invoke_rag_chain, upsert_items, delete_collection_data
 
 logger = logging.getLogger(__name__)
 
@@ -173,3 +175,41 @@ async def update_issue_report_feedback(
     except Exception as e:
         logger.exception("更新反馈失败")
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+
+@router.post("/lc/upsert", summary="通用RAG入库（按模式）")
+async def lc_upsert(
+    items: List[CRItemCreate] = Body(..., description="待入库条目列表；不同模式对应不同schema"),
+    mode: str = Query("cr", description="RAG模式，如 cr/ebl_ai/...")
+):
+    try:
+        ids = await upsert_items(items, mode=mode)
+        return {"inserted_ids": ids, "count": len(ids), "mode": mode}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@router.post("/lc/invoke_rag", summary="RAG 链问答（按模式）")
+async def invoke_rag(
+    question: str = Query(..., description="问题文本"),
+    mode: str = Query("cr", description="RAG模式，如 cr/ebl_ai/..."),
+    background_tasks: BackgroundTasks = None,
+):
+    try:
+        # 可选：后台并行一次（如需缓存热身）
+        if background_tasks:
+            background_tasks.add_task(invoke_rag_chain, question, mode)
+        answer, formatted_docs = await invoke_rag_chain(question, mode)
+        return {"status": "success", "answer": answer, "mode": mode, "docs": formatted_docs}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@router.get("/lc/delete", summary="删除指定 RAG 模式的所有数据")
+async def delete_rag_data(
+    confirm: bool = Query(True, description="是否确认删除"),
+    collection_name: str = Query(..., description="要删除的集合名称"),
+    recreate: bool = Query(False, description="是否在删除后重新创建集合"),
+):
+    try:
+        deleted_count = await delete_collection_data(collection_name, recreate, confirm)
+        return {"status": "success", "deleted_count": deleted_count, "collection_name": collection_name}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))

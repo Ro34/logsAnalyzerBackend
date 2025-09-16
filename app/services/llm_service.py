@@ -72,6 +72,7 @@ def generate_response_with_rag(request: GenerateRequest, knowledge_sources: list
         sources=knowledge_sources,
         min_score=0.0
     )
+    logger.info(f"RAG context: {context}")
     rag_prompt = rag_service.build_rag_prompt(request.prompt, context)
     payload = build_ollama_payload(GenerateRequest(
         model=request.model,

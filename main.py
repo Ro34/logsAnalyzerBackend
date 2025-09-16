@@ -10,8 +10,27 @@ from app.core.config import QDRANT_COLLECTION_NAME
 from qdrant_client import models
 import uvicorn
 
-logging.basicConfig(level=logging.INFO)
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(name)s: %(message)s",)
 logger = logging.getLogger(__name__)
+
+NOISY_LOGGERS = [
+    "httpx",
+    "urllib3",
+    "qdrant_client",
+    "langchain",
+    "langchain_core",
+    "langchain_community",
+    "sentence_transformers",
+    "transformers",
+    "tokenizers",
+]
+
+for name in NOISY_LOGGERS:
+    logging.getLogger(name).setLevel(logging.WARNING)
+
+
 
 async def create_tables():
     """
