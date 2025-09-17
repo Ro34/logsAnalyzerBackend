@@ -10,12 +10,12 @@ from typing import Dict, Any
 # - 展示分步日志（解析->检索->生成）
 # - 显示最终报告（Markdown）并提供下载
 
-BACKEND_WORKFLOW_URL = "http://localhost:8000/workflow/generate"
+BACKEND_WORKFLOW_URL = "http://10.110.7.81:34210/api/v1/workflow/generate"
 BACKEND_MODELS_URL = "http://10.110.7.81:34210/api/v1/models"
 
-st.set_page_config(page_title="AI 日志分析 原型", layout="wide")
+st.set_page_config(page_title="AI Logs Analyzer", layout="wide")
 
-st.title("AI 日志分析 — 原型 (Streamlit)")
+st.title("AI Logs Analyzer(Streamlit)")
 
 with st.sidebar:
     st.header("设置")
@@ -25,25 +25,46 @@ with st.sidebar:
     show_raw = st.checkbox("显示原始响应", value=False)
 
     # 尝试从后端拉取模型列表（若选择调用后端）
-    model = "ollama:local-model"
-    if use_backend:
+    DEFAULT_MODELS = ["gemma3:27b"]
+
+    # 使用 Streamlit 的缓存装饰器（st.cache_data 优先，回退到 st.cache）
+    try:
+        cache_decorator = st.cache_data
+    except Exception:
+        cache_decorator = st.cache
+
+    @cache_decorator(ttl=300)
+    def fetch_models_from_backend(url: str):
         try:
-            r = requests.get(BACKEND_MODELS_URL, timeout=5)
-            if r.status_code == 200:
-                data = r.json()
-                models = data.get("models", [])
-                if models:
-                    model = st.selectbox("模型", options=models, index=0)
-                else:
-                    model = st.selectbox("模型", options=["ollama:local-model", "gpt-fake"], index=0)
-            else:
-                st.warning(f"获取模型列表失败，HTTP {r.status_code}")
-                model = st.selectbox("模型", options=["ollama:local-model", "gpt-fake"], index=0)
+            r = requests.get(url, timeout=5)
+            r.raise_for_status()
+            data = r.json()
+            models = data.get("models", []) if isinstance(data, dict) else (data or [])
+            # 规范化为字符串列表
+            names = []
+            for m in models:
+                if isinstance(m, str):
+                    names.append(m)
+                elif isinstance(m, dict):
+                    name = m.get("name") or m.get("id") or m.get("model")
+                    if name:
+                        names.append(name)
+            return names
         except Exception as e:
-            st.warning(f"调用模型列表接口失败: {e}")
-            model = st.selectbox("模型", options=["ollama:local-model", "gpt-fake"], index=0)
-    else:
-        model = st.selectbox("模型", options=["ollama:local-model", "gpt-fake"], index=0)
+            # 失败返回空列表，调用处会回退到默认
+            return []
+
+    # 只调用一次 selectbox：先构建 options 列表
+    options = DEFAULT_MODELS
+    if use_backend:
+        with st.spinner("拉取模型列表..."):
+            models = fetch_models_from_backend(BACKEND_MODELS_URL)
+        if models:
+            options = models
+        else:
+            st.warning("未能从后端获取模型列表，已使用默认模型。")
+
+    model = st.selectbox("模型", options=options, index=options.index("gemma3:27b"))
 
 st.markdown("输入日志（粘贴或上传 txt）并点击 `分析`：")
 
@@ -93,6 +114,8 @@ if analyze_btn:
                 payload = {"content": content, "model": model}
                 try:
                     resp = requests.post(BACKEND_WORKFLOW_URL, json=payload, timeout=120)
+                    resp_status = resp.status_code
+                    st.info(resp_status)
                 except requests.exceptions.RequestException as e:
                     st.error(f"调用后端失败: {e}. 将使用本地 stub。")
                     resp = None

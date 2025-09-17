@@ -45,6 +45,25 @@ async def list_models():
         logger.exception("获取模型列表失败")
         raise HTTPException(status_code=500, detail=str(e))
 
+
+@router.post("/workflow/generate", summary="最小 Workflow 编排示例接口")
+async def workflow_generate(payload: dict = Body(...)):
+    """返回一个示例化的步骤化结果，供前端快速集成与测试使用。"""
+    try:
+        content = payload.get("content", "")
+        model = payload.get("model", "")
+        # 示例响应（parse -> anomaly -> rag -> generate）
+        steps = [
+            {"step": "parse", "status": "done", "detail": f"{model}分段: 3 段, 提取 kernel_wakelock, cpu_proc"},
+            {"step": "anomaly", "status": "done", "detail": f"{model}:发现 2 条可疑 wakelock, 1 个高 CPU 进程"},
+            {"step": "rag", "status": "done", "detail": f"{model}:命中 2 个相似历史案例 (score: 0.82, 0.77)"},
+        ]
+        report_md = f"""#  {model} :示例分析报告\n\n- 结论：疑似wakelock 导致电量异常\n- 根因：进程 com.example.foo 在 screen_on 时频繁唤醒\n- 建议：检查该进程的 wakelock 使用并优化"""
+        return {"steps": steps, "report_md": report_md, "context_marker": "example-ctx-1", "model": model}
+    except Exception as e:
+        logger.exception("workflow_generate 处理失败")
+        raise HTTPException(status_code=500, detail=str(e))
+
 @router.post("/generate_rag")
 async def generate(request: GenerateRequest, knowledge_sources: list[str]):
     try:
