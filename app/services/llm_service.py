@@ -57,6 +57,35 @@ def make_ollama_request(endpoint: str, payload: Dict[str, Any],base_url: str = O
                 detail=f"Ollama服务错误: {e.response.text}"
             )
 
+
+def list_ollama_models(base_url: str = OLLAMA_BASE_URL):
+    """从 Ollama 服务列出可用模型名称列表。"""
+    url = f"{base_url}/api/tags"
+    try:
+        resp = requests.get(url, timeout=10)
+        resp.raise_for_status()
+        data = resp.json()
+        # 支持两种可能的返回结构：{"models":[{...}]} 或 列表
+        if isinstance(data, dict):
+            models = data.get("models") or data.get("data") or []
+        else:
+            models = data
+
+        names = []
+        for m in models:
+            if isinstance(m, dict):
+                # 常见字段 name 或 id
+                name = m.get("name") or m.get("id") or m.get("model")
+                if name:
+                    names.append(name)
+            elif isinstance(m, str):
+                names.append(m)
+
+        return names
+    except requests.exceptions.RequestException as e:
+        logger.warning(f"无法获取 Ollama 模型列表: {e}")
+        return []
+
 def build_ollama_payload(request: GenerateRequest) -> Dict[str, Any]:
     return {
         "model": request.model,

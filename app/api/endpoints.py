@@ -34,6 +34,17 @@ async def root():
 async def health():
     return {"status": "ok"}
 
+
+@router.get("/models", summary="列出 Ollama 可用模型")
+async def list_models():
+    try:
+        from app.services.llm_service import list_ollama_models
+        models = list_ollama_models()
+        return {"models": models}
+    except Exception as e:
+        logger.exception("获取模型列表失败")
+        raise HTTPException(status_code=500, detail=str(e))
+
 @router.post("/generate_rag")
 async def generate(request: GenerateRequest, knowledge_sources: list[str]):
     try:
