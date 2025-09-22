@@ -66,4 +66,22 @@ class GenerateLogs(Base):
     load_duration = Column(BigInteger)
     prompt_eval_count = Column(Integer)
     prompt_eval_duration = Column(BigInteger)
+
+class TestWorkflowResult(Base):
+    """用于存放 workflow/generate 接口 test_mode 下的完整 trace 与报告，方便后续迁移。"""
+    __tablename__ = "test_workflow_results"
+
+    id = Column(Integer, primary_key=True, index=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    context_marker = Column(String(255), index=True, nullable=False)
+    model = Column(String(255), nullable=False)
+    input_log = Column(JSON)  # 原始传入的 json_log/content
+    steps = Column(JSON)      # 工作流步骤 trace
+    report_md = Column(Text)  # 生成的 markdown 报告
+    elapsed = Column(Float)   # 耗时（秒）
+    async_mode = Column(Boolean, default=False)
+    status = Column(String(32), default="completed", index=True)  # completed / running / failed
+    error = Column(Text, nullable=True)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+    current_phase = Column(String(32), nullable=True)  # parse / anomaly / generate / done
     

@@ -27,3 +27,15 @@ CR_RAG_INCLUDE_LOGEXTRACT_KEYS = os.environ.get(
     "CR_RAG_INCLUDE_LOGEXTRACT_KEYS",
     "power statistics,kernel wakelock,partial wakelock,cpu proc,gps,wifi,estimated power use"
 ).split(",")
+
+# ================= Workflow Timeouts & Limits =================
+PARSE_TIMEOUT = float(os.environ.get("PARSE_TIMEOUT", 15.0))
+PARSE_LLM_TIMEOUT = float(os.environ.get("PARSE_LLM_TIMEOUT", 8.0))
+ANOMALY_QUERY_TIMEOUT = float(os.environ.get("ANOMALY_QUERY_TIMEOUT", 5.0))
+ANOMALY_OVERALL_TIMEOUT = float(os.environ.get("ANOMALY_OVERALL_TIMEOUT", 18.0))
+ANOMALY_MAX_CONCURRENCY = int(os.environ.get("ANOMALY_MAX_CONCURRENCY", 3))
+REPORT_TIMEOUT = float(os.environ.get("REPORT_TIMEOUT", 30.0))
+
+# Ollama HTTP layer timeouts
+OLLAMA_CONNECT_TIMEOUT = float(os.environ.get("OLLAMA_CONNECT_TIMEOUT", 5.0))
+OLLAMA_READ_TIMEOUT = float(os.environ.get("OLLAMA_READ_TIMEOUT", 120.0))

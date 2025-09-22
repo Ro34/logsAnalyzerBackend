@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 import logging
 from app.models.schema import EBLAIFullAnalysisData,FeedbackScore,CRItemCreate
 from app.core.database import AsyncSession
-from app.models.db_models import EBLAIAnalysis, CRCollection, GenerateLogs, IssueReport
+from app.models.db_models import EBLAIAnalysis, CRCollection, GenerateLogs, IssueReport, TestWorkflowResult
 
 # from sqlalchemy.future import select ,update
 from sqlalchemy import select, update ,desc
@@ -248,3 +248,54 @@ async def create_generate_log(db: AsyncSession, request_model: str, prompt: str,
         await db.rollback()
         logger.error(f"保存 generate_logs 失败: {e}")
         raise
+
+async def create_test_workflow_entry(
+    db: AsyncSession,
+    context_marker: str,
+    model: str,
+    input_log: dict,
+    status: str = "running",
+    async_mode: bool = False,
+):
+    entry = TestWorkflowResult(
+        context_marker=context_marker,
+        model=model,
+        input_log=input_log,
+        status=status,
+        async_mode=async_mode,
+    )
+    db.add(entry)
+    await db.commit()
+    await db.refresh(entry)
+    return entry
+
+async def update_test_workflow_entry(
+    db: AsyncSession,
+    context_marker: str,
+    **fields,
+):
+    stmt = select(TestWorkflowResult).where(TestWorkflowResult.context_marker == context_marker).limit(1)
+    res = await db.execute(stmt)
+    row = res.scalar_one_or_none()
+    if not row:
+        return None
+    for k, v in fields.items():
+        if hasattr(row, k):
+            setattr(row, k, v)
+    await db.commit()
+    await db.refresh(row)
+    return row
+
+async def get_test_workflow_result(db: AsyncSession, context_marker: str):
+    stmt = select(TestWorkflowResult).where(TestWorkflowResult.context_marker == context_marker).limit(1)
+    res = await db.execute(stmt)
+    return res.scalar_one_or_none()
+
+async def list_recent_test_workflows(db: AsyncSession, limit: int = 20):
+    stmt = (
+        select(TestWorkflowResult)
+        .order_by(desc(TestWorkflowResult.created_at))
+        .limit(limit)
+    )
+    res = await db.execute(stmt)
+    return res.scalars().all()

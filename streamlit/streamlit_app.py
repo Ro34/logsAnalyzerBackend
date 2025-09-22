@@ -10,8 +10,10 @@ from typing import Dict, Any
 # - 展示分步日志（解析->检索->生成）
 # - 显示最终报告（Markdown）并提供下载
 
-BACKEND_WORKFLOW_URL = "http://10.110.7.81:34210/api/v1/workflow/generate"
-BACKEND_MODELS_URL = "http://10.110.7.81:34210/api/v1/models"
+BACKEND_BASE = "http://10.110.7.81:34210/api/v1"
+BACKEND_WORKFLOW_URL = f"{BACKEND_BASE}/workflow/generate"
+BACKEND_TEST_RESULT_URL = f"{BACKEND_BASE}/workflow/test_result"  # /{context_marker}
+BACKEND_MODELS_URL = f"{BACKEND_BASE}/models"
 
 st.set_page_config(page_title="AI Logs Analyzer", layout="wide")
 
@@ -21,6 +23,9 @@ with st.sidebar:
     st.header("设置")
     # 先让用户选择是否使用后端
     use_backend = st.checkbox("调用后端 /workflow/generate", value=True)
+    async_mode = st.checkbox("异步执行(async)", value=False, help="大文本或想立即返回时开启；后台轮询 test_result。")
+    test_mode = st.checkbox("测试模式(test_mode)", value=True, help="写入独立测试表，便于后续迁移。")
+    custom_ctx = st.text_input("自定义 context_marker (可选)", value="", help="留空则自动生成")
     # 是否展示后端原始响应
     show_raw = st.checkbox("显示原始响应", value=False)
 
@@ -111,7 +116,9 @@ if analyze_btn:
             st.info("开始分析...")
         try:
             if use_backend:
-                payload = {"content": content, "model": model}
+                payload = {"content": content, "model": model, "async": async_mode, "test_mode": test_mode}
+                if custom_ctx.strip():
+                    payload["context_marker"] = custom_ctx.strip()
                 try:
                     resp = requests.post(BACKEND_WORKFLOW_URL, json=payload, timeout=120)
                     resp_status = resp.status_code
@@ -126,15 +133,59 @@ if analyze_btn:
                     data = resp.json()
                     if show_raw:
                         st.json(data)
-                    result = data
+                    # 如果是异步模式，进入轮询逻辑
+                    if async_mode and data.get("async"):
+                        ctx = data.get("context_marker")
+                        st.info(f"异步任务已接受 context_marker={ctx}，开始轮询...")
+                        progress = st.progress(0)
+                        poll_box = st.empty()
+                        start_t = time.time()
+                        poll_interval = 2.0
+                        max_wait = 300  # 最长等待 5 分钟
+                        step = 0
+                        result = None
+                        last_steps_len = 0
+                        while time.time() - start_t < max_wait:
+                            try:
+                                r = requests.get(f"{BACKEND_TEST_RESULT_URL}/{ctx}", timeout=15)
+                                if r.status_code == 200:
+                                    jr = r.json()
+                                    status_val = jr.get("status")
+                                    # 实时步骤展示
+                                    steps = jr.get("steps") or []
+                                    phase = jr.get("current_phase")
+                                    if steps and len(steps) != last_steps_len:
+                                        poll_box.markdown(
+                                            "\n".join([
+                                                f"**[{i+1}] {s.get('step')}** - {s.get('status')} : {s.get('detail')}" + (f" (error: {s.get('error')})" if s.get('error') else "")
+                                                for i, s in enumerate(steps)
+                                            ]) + (f"\n\n当前阶段: `{phase}`" if phase else "")
+                                        )
+                                        last_steps_len = len(steps)
+                                    else:
+                                        poll_box.write(f"状态: {status_val} 当前阶段: {phase}")
+                                    if status_val in ("completed", "failed"):
+                                        result = jr
+                                        break
+                                else:
+                                    poll_box.warning(f"轮询返回: {r.status_code}")
+                            except Exception as pe:
+                                poll_box.error(f"轮询错误: {pe}")
+                            step += 1
+                            progress.progress(min(1.0, step / 50))
+                            time.sleep(poll_interval)
+                        if result is None:
+                            result = {"steps": [], "report_md": "(轮询超时或未完成)", "context_marker": ctx}
+                    else:
+                        result = data
             else:
                 # 直接在本地运行 stub
                 result = local_stub_workflow(content, model)
 
             # 显示步骤
             st.subheader("处理步骤")
-            for s in result.get("steps", []):
-                st.write(f"- {s['step']}: {s.get('detail', '')}")
+            for s in result.get("steps", []) or []:
+                st.write(f"- {s.get('step')}: {s.get('detail', '')}")
 
             # 显示报告
             st.subheader("生成报告")

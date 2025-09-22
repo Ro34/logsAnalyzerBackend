@@ -5,6 +5,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.core.database import async_engine
 from app.models.db_models import Base
+from sqlalchemy import text
 from app.services.rag_service import qdrant_client
 from app.core.config import QDRANT_COLLECTION_NAME
 from qdrant_client import models
@@ -41,6 +42,12 @@ async def create_tables():
         # 找到所有继承自 Base 的模型类
         # 然后在数据库中创建对应的表（如果表不存在的话）
         await conn.run_sync(Base.metadata.create_all)
+        # 运行时轻量迁移：为 test_workflow_results 增加缺失列（current_phase, updated_at）
+        try:
+            await conn.execute(text("ALTER TABLE test_workflow_results ADD COLUMN IF NOT EXISTS current_phase VARCHAR(32)"))
+            await conn.execute(text("ALTER TABLE test_workflow_results ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW()"))
+        except Exception as e:
+            logger.warning(f"轻量迁移(添加列)失败: {e}")
 
 async def setup_qdrant():
     try:
